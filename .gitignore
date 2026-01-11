@@ -1,2 +1,5 @@
 /chromadb
 /resources
+ideas.md
+*.env
+/.env
