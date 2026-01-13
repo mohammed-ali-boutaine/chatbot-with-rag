@@ -1,9 +1,12 @@
 from fastapi import UploadFile, File, HTTPException, APIRouter, status
 from pypdf import PdfReader
+
+from utils.embeddings import model
+from utils.chroma import collection
+
+
 from langchain_text_splitters import RecursiveCharacterTextSplitter
-from sentence_transformers import SentenceTransformer
 from datetime import datetime
-import chromadb
 import uuid
 
 router = APIRouter()
@@ -13,12 +16,6 @@ text_splitter = RecursiveCharacterTextSplitter(
     chunk_size=800,
     chunk_overlap=100
 )
-
-# embedding model
-model = SentenceTransformer("all-MiniLM-L6-v2")
-
-# chroma client
-client = chromadb.HttpClient(host="chromadb", port=6333)
 
 BATCH_SIZE = 50
 
@@ -38,8 +35,13 @@ async def upload_document(file: UploadFile = File(...)):
         text = content.decode("utf-8")
 
     else:
-        reader = PdfReader(file.file)
-        text = "".join(page.extract_text() or "" for page in reader.pages)
+        try:
+
+            reader = PdfReader(file.file)
+            text = "".join(page.extract_text() or "" for page in reader.pages)
+        except Exception as e:
+            raise HTTPException(status_code=422, detail=f"Failed to process PDF: {str(e)}")
+
 
     if not text.strip():
         raise HTTPException(status_code=400, detail="Empty document")
@@ -51,7 +53,6 @@ async def upload_document(file: UploadFile = File(...)):
     embeddings = model.encode(chunks, convert_to_numpy=True)
 
     # store in chroma db
-    collection = client.get_or_create_collection("ai_database")
 
     total_added = 0
 
@@ -64,7 +65,7 @@ async def upload_document(file: UploadFile = File(...)):
         metadatas = [
             {
                 "filename": file.filename,
-                "chunk_index": i + idx,
+                "chunk_index": idx,
                 "file_type": filename.split(".")[-1]
             }
             for idx in range(len(batch_chunks))
