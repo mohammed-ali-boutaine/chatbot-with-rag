@@ -1,54 +1,31 @@
 services:
 
-  # postgre
-  postgres:
-    image: postgres:16-alpine
-    container_name: chatbot_postgres
-    environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: chatbot_db
+  # Qdrant - vector db
+  qdrant:
+    image: qdrant/qdrant:latest
+    container_name: qdrant
     ports:
-      - "5432:5432"
+      - "6333:6333"
     volumes:
-      - postgres_data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
+      - ./qdrant_data:/qdrant/storage
     networks:
-      - chatbot-network                                     
-    
-  # chromaDB - vector db
-  chromadb:
-    image: chromadb/chroma:latest
-    container_name: chatbot_chromadb 
-    ports:
-      - "6333:8000"
-    volumes:
-      - ./chromadb:/chroma/chroma
-    environment:
-      IS_PERSISTENT: "TRUE"
-      ANONYMIZED_TELEMETRY: "FALSE"
-    networks:
-      - chatbot-network                  
-      
+      - chatbot-network
+                  
   # fastapi Backend
   backend:
     build: ./backend
     container_name: chatbot_backend
     ports:
-      - "8000:8000"
+      - "8001:8000"
     environment:
-      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/chatbot_db
-      CHROMA_HOST: chromadb
-      CHROMA_PORT: 8000
+      QDRANT_HOST: qdrant
+      QDRANT_PORT: 6333
+      OLLAMA_HOST: host.docker.internal
+      OLLAMA_PORT: 11434
     depends_on:
-      postgres:
-        condition: service_healthy
-      chromadb:
-        condition: service_started
+      - qdrant
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - ./backend:/app
     networks:
@@ -67,14 +44,11 @@ services:
       - /app/node_modules
     environment:
       - CHOKIDAR_USEPOLLING=true
-      - VITE_API_URL=http://localhost:8000
+      - VITE_API_URL=http://localhost:8001
     depends_on:
       - backend
     networks:
       - chatbot-network 
-
-volumes:
-  postgres_data:
 
 networks:
   chatbot-network:

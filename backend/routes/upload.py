@@ -1,8 +1,9 @@
-from fastapi import UploadFile, File, HTTPException, APIRouter, status
+from fastapi import UploadFile, File, HTTPException, APIRouter
 from pypdf import PdfReader
 
 from utils.embeddings import model
-from utils.chroma import collection
+from utils.qdrant import get_client, get_collection_name
+from qdrant_client.models import PointStruct
 
 
 from langchain_text_splitters import RecursiveCharacterTextSplitter
@@ -52,7 +53,9 @@ async def upload_document(file: UploadFile = File(...)):
     # embeddings
     embeddings = model.encode(chunks, convert_to_numpy=True)
 
-    # store in chroma db
+    # store in qdrant db
+    qdrant_client = get_client()
+    collection_name = get_collection_name()
 
     total_added = 0
 
@@ -60,22 +63,27 @@ async def upload_document(file: UploadFile = File(...)):
         batch_chunks = chunks[i:i+BATCH_SIZE]
         batch_embeddings = embeddings[i:i+BATCH_SIZE]
 
-        ids = [str(uuid.uuid4()) for _ in batch_chunks]
+        ids = [i + j for j in range(len(batch_chunks))]
 
-        metadatas = [
-            {
-                "filename": file.filename,
-                "chunk_index": idx,
-                "file_type": filename.split(".")[-1]
-            }
-            for idx in range(len(batch_chunks))
+        points = [
+            PointStruct(
+                id=int(str(uuid.uuid4().int)[:18]),  # Use first 18 digits of UUID as integer ID
+                vector=embedding.tolist(),
+                payload={
+                    "document": chunk,
+                    "metadata": {
+                        "filename": file.filename,
+                        "chunk_index": idx,
+                        "file_type": filename.split(".")[-1]
+                    }
+                }
+            )
+            for idx, (chunk, embedding) in enumerate(zip(batch_chunks, batch_embeddings))
         ]
 
-        collection.add(
-            ids=ids,
-            documents=batch_chunks,
-            embeddings=batch_embeddings.tolist(),
-            metadatas=metadatas
+        qdrant_client.upsert(
+            collection_name=collection_name,
+            points=points
         )
 
         total_added += len(batch_chunks)

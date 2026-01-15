@@ -3,3 +3,4 @@
 ideas.md
 *.env
 /.env
+/qdrant_data
